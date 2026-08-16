@@ -1,0 +1,87 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>LLM load balancer dashboard</title>
+<style>
+  body { font-family: -apple-system, sans-serif; background: #111; color: #eee; padding: 24px; }
+  h1 { font-size: 18px; font-weight: 500; }
+  #nodes { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 16px 0; }
+  .card { border-radius: 10px; padding: 14px; background: #1b1b1b; border: 1px solid #333; }
+  .card.closed { border-color: #2c7a4b; }
+  .card.open { border-color: #a33; }
+  .card.half_open { border-color: #a87c1f; }
+  .name { font-weight: 500; margin-bottom: 6px; }
+  .stat { font-size: 12px; color: #aaa; }
+  #log { font-family: monospace; font-size: 12px; background: #1b1b1b; border: 1px solid #333; border-radius: 10px; padding: 12px; height: 240px; overflow-y: auto; }
+  .log-line { padding: 2px 0; }
+  input, button { font-size: 13px; padding: 6px 10px; margin-right: 8px; }
+</style>
+</head>
+<body>
+<h1>LLM load balancer — live dashboard</h1>
+<div>
+  <label>Router URL: <input id="routerUrl" value="http://localhost:8000" size="30" /></label>
+  <button id="connect">Connect</button>
+</div>
+<div id="nodes"></div>
+<div id="log"></div>
+
+<script>
+let statsInterval = null;
+let eventSource = null;
+
+function renderNodes(stats) {
+  const el = document.getElementById('nodes');
+  el.innerHTML = '';
+  Object.entries(stats).forEach(([name, s]) => {
+    const div = document.createElement('div');
+    div.className = 'card ' + s.circuit;
+    div.innerHTML = `
+      <div class="name">${name}</div>
+      <div class="stat">circuit: ${s.circuit}</div>
+      <div class="stat">avg latency: ${Math.round(s.avg_latency_ms)}ms</div>
+      <div class="stat">consecutive failures: ${s.consecutive_failures}</div>
+    `;
+    el.appendChild(div);
+  });
+}
+
+function log(msg) {
+  const el = document.getElementById('log');
+  const line = document.createElement('div');
+  line.className = 'log-line';
+  line.textContent = msg;
+  el.prepend(line);
+  while (el.children.length > 100) el.removeChild(el.lastChild);
+}
+
+async function pollStats(routerUrl) {
+  try {
+    const res = await fetch(routerUrl + '/v1/stats');
+    const stats = await res.json();
+    renderNodes(stats);
+  } catch (e) {
+    log('stats fetch failed: ' + e);
+  }
+}
+
+document.getElementById('connect').onclick = () => {
+  const routerUrl = document.getElementById('routerUrl').value.replace(/\/$/, '');
+
+  if (statsInterval) clearInterval(statsInterval);
+  if (eventSource) eventSource.close();
+
+  pollStats(routerUrl);
+  statsInterval = setInterval(() => pollStats(routerUrl), 2000);
+
+  eventSource = new EventSource(routerUrl + '/v1/events');
+  eventSource.onmessage = (e) => {
+    const evt = JSON.parse(e.data);
+    log(`[${evt.type}] node=${evt.node || '-'} ${evt.latency_ms ? evt.latency_ms + 'ms' : ''}`);
+  };
+  eventSource.onerror = () => log('event stream disconnected, retrying...');
+};
+</script>
+</body>
+</html>

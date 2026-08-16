@@ -1,0 +1,58 @@
+version: "3.9"
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  node-us-east:
+    build:
+      context: .
+      dockerfile: backend_nodes/Dockerfile
+    environment:
+      NODE_NAME: us-east
+      BASE_LATENCY_MS: "120"
+      FAILURE_RATE: "0.05"
+      PORT: "8001"
+    ports:
+      - "8001:8001"
+
+  node-us-west:
+    build:
+      context: .
+      dockerfile: backend_nodes/Dockerfile
+    environment:
+      NODE_NAME: us-west
+      BASE_LATENCY_MS: "160"
+      FAILURE_RATE: "0.05"
+      PORT: "8001"
+    ports:
+      - "8002:8001"
+
+  node-eu-central:
+    build:
+      context: .
+      dockerfile: backend_nodes/Dockerfile
+    environment:
+      NODE_NAME: eu-central
+      BASE_LATENCY_MS: "200"
+      FAILURE_RATE: "0.08"
+      PORT: "8001"
+    ports:
+      - "8003:8001"
+
+  router:
+    build:
+      context: .
+      dockerfile: router/Dockerfile
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      NODES: "us-east=http://node-us-east:8001,us-west=http://node-us-west:8001,eu-central=http://node-eu-central:8001"
+    ports:
+      - "8000:8000"
+    depends_on:
+      - redis
+      - node-us-east
+      - node-us-west
+      - node-eu-central
